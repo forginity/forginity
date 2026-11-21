@@ -143,3 +143,40 @@ export interface AuthApiErrorResponse {
   maxAttempts?: number;
   issues?: { field: string; message: string }[];
 }
+
+export interface EmergencyContact {
+  id: string;
+  userId: string;
+  contactName: string;
+  contactPhone: string;
+  relationship: string;
+  isPrimary: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmergencyContactsResponse {
+  success: boolean;
+  contacts: EmergencyContact[];
+}
+
+export interface CreateEmergencyContactPayload {
+  contactName: string;
+  contactPhone: string;
+  relationship: string;
+  isPrimary?: boolean;
+}
+
+export interface UserProfileResponse {
+  success: boolean;
+  user: UserProfileSummary;
+}
+
+export interface UpdateUserProfilePayload {
+  firstName?: string;
+  lastName?: string;
+  username?: string;
+  gender?: string;
+  country?: string;
+  avatarUrl?: string;
+}

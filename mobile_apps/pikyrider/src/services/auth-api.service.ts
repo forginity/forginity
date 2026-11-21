@@ -1,5 +1,7 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { sessionStorageService } from "./session-storage.service";
+import { useOnboardingStore } from "../store/useOnboardingStore";
 import type {
   InitiateEmailAuthPayload,
   InitiateEmailAuthResponse,
@@ -15,6 +17,11 @@ import type {
   SessionMeResponse,
   AuthApiErrorResponse,
   UserProfileSummary,
+  EmergencyContact,
+  EmergencyContactsResponse,
+  CreateEmergencyContactPayload,
+  UserProfileResponse,
+  UpdateUserProfilePayload,
 } from "../types/auth-api.types";
 
 export class AuthApiError extends Error {
@@ -118,6 +125,80 @@ class AuthApiService {
     } finally {
       clearTimeout(timeoutId);
     }
+  }
+
+  private refreshPromise: Promise<string | null> | null = null;
+
+  /**
+   * Refreshes the session using the stored refresh token with a single-flight mutex.
+   * Returns the new access token, or null if refresh fails.
+   */
+  private async refreshAccessToken(): Promise<string | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    this.refreshPromise = (async () => {
+      try {
+        const { refreshToken } = await sessionStorageService.getStoredTokens();
+        if (!refreshToken) {
+          return null;
+        }
+
+        const res = await this.refreshSession(refreshToken);
+        const newAccess = res.session.accessToken;
+        const newRefresh = res.session.refreshToken;
+
+        await sessionStorageService.saveSessionTokens(newAccess, newRefresh);
+        useOnboardingStore.getState().setSessionTokens(newAccess, newRefresh);
+        return newAccess;
+      } catch (err: any) {
+        if (
+          err instanceof AuthApiError &&
+          (err.statusCode === 401 || err.code === "SESSION_REVOKED")
+        ) {
+          await sessionStorageService.clearSessionTokens();
+          useOnboardingStore.getState().resetOnboarding();
+        }
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  /**
+   * Safe fetch with request timeout and automatic 401 token refresh & retry.
+   */
+  private async fetchWithAuthAndRetry(
+    url: string,
+    options: RequestInit,
+    accessToken?: string,
+    retryCount = 0
+  ): Promise<Response> {
+    const headers: Record<string, string> = {
+      ...(options.headers as Record<string, string>),
+    };
+
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken.trim()}`;
+    }
+
+    const response = await this.fetchWithTimeout(url, {
+      ...options,
+      headers,
+    });
+
+    if (response.status === 401 && retryCount === 0) {
+      const newAccessToken = await this.refreshAccessToken();
+      if (newAccessToken) {
+        return this.fetchWithAuthAndRetry(url, options, newAccessToken, 1);
+      }
+    }
+
+    return response;
   }
 
   /**
@@ -544,13 +625,16 @@ class AuthApiService {
     const url = `${this.getBaseUrl()}/api/auth/session/me`;
 
     try {
-      const response = await this.fetchWithTimeout(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${accessToken.trim()}`,
+      const response = await this.fetchWithAuthAndRetry(
+        url,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
         },
-      });
+        accessToken
+      );
 
       const data = await response.json();
 
@@ -570,6 +654,263 @@ class AuthApiService {
       }
       throw new AuthApiError(
         err?.message || "Unable to retrieve session profile. Please check your network connection.",
+        500,
+        "NETWORK_ERROR"
+      );
+    }
+  }
+
+  /**
+   * Fetches fresh user profile.
+   * Authoritative Source: services/auth/README.md -> Group G (GET /api/auth/users/me)
+   */
+  async getUserProfile(accessToken: string): Promise<UserProfileSummary> {
+    if (accessToken.startsWith("mock.")) {
+      return createMockUser(true);
+    }
+
+    const url = `${this.getBaseUrl()}/api/auth/users/me`;
+
+    try {
+      const response = await this.fetchWithAuthAndRetry(
+        url,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+        },
+        accessToken
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorData = data as AuthApiErrorResponse;
+        throw new AuthApiError(
+          errorData.error || "Failed to fetch user profile.",
+          response.status,
+          errorData.code
+        );
+      }
+
+      return (data as UserProfileResponse).user;
+    } catch (err: any) {
+      if (err instanceof AuthApiError) throw err;
+      throw new AuthApiError(
+        err?.message || "Unable to fetch user profile.",
+        500,
+        "NETWORK_ERROR"
+      );
+    }
+  }
+
+  /**
+   * Updates user profile fields.
+   * Authoritative Source: services/auth/README.md -> Group G (PUT /api/auth/users/me)
+   */
+  async updateUserProfile(
+    payload: UpdateUserProfilePayload,
+    accessToken: string
+  ): Promise<UserProfileSummary> {
+    if (accessToken.startsWith("mock.")) {
+      return createMockUser(true, payload);
+    }
+
+    const url = `${this.getBaseUrl()}/api/auth/users/me`;
+
+    try {
+      const response = await this.fetchWithAuthAndRetry(
+        url,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(payload),
+        },
+        accessToken
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorData = data as AuthApiErrorResponse;
+        throw new AuthApiError(
+          errorData.error || "Failed to update profile.",
+          response.status,
+          errorData.code
+        );
+      }
+
+      return (data as UserProfileResponse).user;
+    } catch (err: any) {
+      if (err instanceof AuthApiError) throw err;
+      throw new AuthApiError(
+        err?.message || "Unable to update profile.",
+        500,
+        "NETWORK_ERROR"
+      );
+    }
+  }
+
+  /**
+   * Fetches linked emergency contacts.
+   * Authoritative Source: services/auth/README.md -> Group H (GET /api/auth/users/me/emergency-contacts)
+   */
+  async getEmergencyContacts(accessToken: string): Promise<EmergencyContact[]> {
+    if (accessToken.startsWith("mock.")) {
+      return [
+        {
+          id: "mock-emergency-1",
+          userId: "mock-google-user-id",
+          contactName: "Sarah Singh",
+          contactPhone: "+91 98765 43210",
+          relationship: "Spouse",
+          isPrimary: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ];
+    }
+
+    const url = `${this.getBaseUrl()}/api/auth/users/me/emergency-contacts`;
+
+    try {
+      const response = await this.fetchWithAuthAndRetry(
+        url,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+        },
+        accessToken
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorData = data as AuthApiErrorResponse;
+        throw new AuthApiError(
+          errorData.error || "Failed to fetch emergency contacts.",
+          response.status,
+          errorData.code
+        );
+      }
+
+      return (data as EmergencyContactsResponse).contacts;
+    } catch (err: any) {
+      if (err instanceof AuthApiError) throw err;
+      throw new AuthApiError(
+        err?.message || "Unable to fetch emergency contacts.",
+        500,
+        "NETWORK_ERROR"
+      );
+    }
+  }
+
+  /**
+   * Adds a new emergency contact.
+   * Authoritative Source: services/auth/README.md -> Group H (POST /api/auth/users/me/emergency-contacts)
+   */
+  async addEmergencyContact(
+    payload: CreateEmergencyContactPayload,
+    accessToken: string
+  ): Promise<EmergencyContact> {
+    if (accessToken.startsWith("mock.")) {
+      return {
+        id: `mock-emergency-${Date.now()}`,
+        userId: "mock-google-user-id",
+        contactName: payload.contactName,
+        contactPhone: payload.contactPhone,
+        relationship: payload.relationship,
+        isPrimary: payload.isPrimary ?? false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    const url = `${this.getBaseUrl()}/api/auth/users/me/emergency-contacts`;
+
+    try {
+      const response = await this.fetchWithAuthAndRetry(
+        url,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(payload),
+        },
+        accessToken
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errorData = data as AuthApiErrorResponse;
+        throw new AuthApiError(
+          errorData.error || "Failed to add emergency contact.",
+          response.status,
+          errorData.code
+        );
+      }
+
+      return (data as { success: boolean; contact: EmergencyContact }).contact;
+    } catch (err: any) {
+      if (err instanceof AuthApiError) throw err;
+      throw new AuthApiError(
+        err?.message || "Unable to add emergency contact.",
+        500,
+        "NETWORK_ERROR"
+      );
+    }
+  }
+
+  /**
+   * Deletes an emergency contact.
+   * Authoritative Source: services/auth/README.md -> Group H (DELETE /api/auth/users/me/emergency-contacts/:contactId)
+   */
+  async deleteEmergencyContact(
+    contactId: string,
+    accessToken: string
+  ): Promise<void> {
+    if (accessToken.startsWith("mock.")) {
+      return;
+    }
+
+    const url = `${this.getBaseUrl()}/api/auth/users/me/emergency-contacts/${encodeURIComponent(
+      contactId
+    )}`;
+
+    try {
+      const response = await this.fetchWithAuthAndRetry(
+        url,
+        {
+          method: "DELETE",
+          headers: {
+            Accept: "application/json",
+          },
+        },
+        accessToken
+      );
+
+      if (!response.ok) {
+        const data = await response.json();
+        const errorData = data as AuthApiErrorResponse;
+        throw new AuthApiError(
+          errorData.error || "Failed to delete emergency contact.",
+          response.status,
+          errorData.code
+        );
+      }
+    } catch (err: any) {
+      if (err instanceof AuthApiError) throw err;
+      throw new AuthApiError(
+        err?.message || "Unable to delete emergency contact.",
         500,
         "NETWORK_ERROR"
       );

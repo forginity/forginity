@@ -7,11 +7,11 @@
 
 ## 1. LAST UPDATE
 
-- **Timestamp:** `2026-11-19 20:30`
+- **Timestamp:** `2026-11-21 22:10`
 - **Component / Service:** `mobile_apps/pikyrider` / `feature_pikyrider_auth`
-- **Task:** `TASK-05: Google Social Authentication (Sign-in / Sign-up)`
+- **Task:** `TASK-09: Hardening, Error Handling & Session Recovery`
 - **Summary:**
-  Implemented native and web Google OAuth 2.0 / OIDC authentication flow in `mobile_apps/pikyrider`. Configured `expo-auth-session` and `expo-crypto` integration exchanging Google ID tokens with `services/auth` `POST /api/auth/google`. Added `authenticateGoogle` in `auth-api.service.ts` with discriminated union response types. Added `useGoogleAuthPrompt` hook in `google-auth.service.ts` with configuration discovery and mock fallback. Updated `(onboarding)/welcome.tsx` to handle both returning rider sessions and first-time onboarding routing with profile pre-fill. Verified cleanly with TypeScript and ESLint.
+  Completed and verified Phase 1 Verification (`TASK-07`), Phase 2 Parity Suite & EAS local Android build validation (`TASK-08`), and Hardening & Session Recovery (`TASK-09`) with single-flight silent 401 refresh interceptor and cold-start resilience in `mobile_apps/pikyrider`. Successfully concluded `feature_pikyrider_auth` at 100% completion (9/9 tasks). Delegated offline map caching, GPS navigation, and connectivity banners to `feature_pikyrider_solo`.
 
 ---
 
@@ -54,3 +54,7 @@
 | 33 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-03` | Rider Profile Onboarding Screen (Sign-up) | [`TASK_03_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_03_IMPLEMENTATION_GUIDE.md) | 2026-11-17 | TypeScript + ESLint |
 | 34 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-04` | Session Storage, Refresh & Logout Engine | [`TASK_04_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_04_IMPLEMENTATION_GUIDE.md) | 2026-11-17 | TypeScript + ESLint |
 | 35 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-05` | Google Social Authentication (Sign-in / Sign-up) | [`TASK_05_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_05_IMPLEMENTATION_GUIDE.md) | 2026-11-19 | TypeScript + ESLint |
+| 36 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-06` | Rider Profile & Settings Management Screen | [`TASK_06_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_06_IMPLEMENTATION_GUIDE.md) | 2026-11-21 | TypeScript + ESLint |
+| 37 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-07` | Phase 1 Mobile Build & Verification Test Suite | [`TASK_07_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_07_IMPLEMENTATION_GUIDE.md) | 2026-11-21 | Manual Device Verification + TypeScript |
+| 38 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-08` | Phase 2 Mobile Build & Parity Test Suite | [`TASK_08_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_08_IMPLEMENTATION_GUIDE.md) | 2026-11-21 | EAS Local Build + Session Parity |
+| 39 | [`feature_pikyrider_auth`](./feature_pikyrider_auth/TASK_LIST.md) | `TASK-09` | Hardening, Error Handling & Session Recovery | [`TASK_09_IMPLEMENTATION_GUIDE.md`](./feature_pikyrider_auth/TASK_09_IMPLEMENTATION_GUIDE.md) | 2026-11-21 | TypeScript + ESLint |
