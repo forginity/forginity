@@ -45,6 +45,8 @@ These libraries do not listen on network ports; they compile directly into consu
 | Engine | Port | Protocol | Purpose / Role | Isolation Model |
 | :--- | :---: | :---: | :--- | :--- |
 | **PostgreSQL 18** | **`5432`** | TCP | Database-per-service relational persistence | Isolated databases (`forginity_products`, `auth_db`, `payment_db`). No cross-service SQL joins. |
+| **Xata Serverless Postgres** | Cloud | TCP/SSL | Zero-cost 15 GB serverless database tier | Dedicated branches (`dev`, `preprod`, `main`) with isolated `auth_db` and `products_db`. |
+| **Render Web Services** | Cloud | HTTPS | Zero-cost microservice hosting ($0/mo) | Separate services (`forginity-auth-dev`, `forginity-products-dev`). |
 | **Redis 7** | **`6379`** | TCP | In-memory session cache, rate limiter & Socket.IO Pub/Sub | Key namespacing per service domain (`auth:*`, `cache:*`, `events:*`). |
 | **Nginx Edge / Local Gateway** | **`8080`** / **`80`** | HTTP | Reverse proxy gateway routing web requests to microservices and apps | Routes `/api/products` -> `3002`, `/api/auth` -> `3001`, `/` -> `3000`. |
 
