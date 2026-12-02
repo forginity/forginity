@@ -9,7 +9,7 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   msw: false
-  '@scarf/scarf': set this to true or false
+  '@scarf/scarf': false
 
 minimumReleaseAgeExclude:
   - '@expo/cli@58.1.21'
