@@ -14,7 +14,11 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:studio": "drizzle-kit studio",
     "db:erd": "mkdir -p ../../docs/architecture/db && drizzle-erd --in ./src/db/products.schema.ts --out ../../docs/architecture/db/database-erd.svg",
-    "test": "vitest run"
+    "test": "vitest run",
+    "uat": "DOTENV_CONFIG_PATH=.env.uat tsx watch src/app.ts",
+    "start:uat": "DOTENV_CONFIG_PATH=.env.uat tsx src/app.ts",
+    "db:migrate:uat": "DOTENV_CONFIG_PATH=.env.uat drizzle-kit migrate",
+    "db:seed:uat": "DOTENV_CONFIG_PATH=.env.uat tsx src/db/seed.ts"
   },
   "keywords": [],
   "author": "",

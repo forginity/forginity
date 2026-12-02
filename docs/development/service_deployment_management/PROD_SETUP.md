@@ -1,4 +1,4 @@
-# TASK IMPLEMENTATION GUIDE: TASK-03 - PROD ENVIRONMENT SETUP (`PROD_SETUP.md`)
+# PROD ENVIRONMENT SETUP (`PROD_SETUP.md`)
 
 - **Service:** `infrastructure/deployment` & `docs/development/service_deployment_management`
 - **Status:** `PENDING`
@@ -11,7 +11,7 @@
 
 ## 1. SUMMARY & GOAL
 
-Establish the **Live Production** environment supporting public riders, paying subscribers, and administrative operators across the Forginity monorepo platform. Implements production-grade SSL edge termination via Cloudflare DNS, high-availability Xata PostgreSQL storage, custom domain routing, automated zero-downtime schema migrations, and public app store release pipelines.
+Establish the **Live Production** environment supporting public riders, paying subscribers, and administrative operators across the Forginity monorepo platform. Implements production-grade SSL edge termination via Cloudflare DNS, high-availability Neon PostgreSQL storage, custom domain routing, automated zero-downtime schema migrations, and public app store release pipelines.
 
 ```mermaid
 flowchart TD
@@ -31,9 +31,9 @@ flowchart TD
         CFEdge -->|Reverse Proxy / Route| ProdProducts[Products Service: 3002]
     end
 
-    subgraph Production_Storage [Xata Production Tier / Cloudflare R2]
-        ProdAuth -->|Pooled TCP / SSL| XataProdAuth[(Xata Main: auth_db)]
-        ProdProducts -->|Pooled TCP / SSL| XataProdProd[(Xata Main: products_db)]
+    subgraph Production_Storage [Neon Production Tier / Cloudflare R2]
+        ProdAuth -->|Pooled TCP / SSL| NeonProdAuth[(Neon Main: auth_db)]
+        ProdProducts -->|Pooled TCP / SSL| NeonProdProd[(Neon Main: products_db)]
         ProdAuth -.->|Object Storage| CFR2[(Cloudflare R2: Media/Avatars)]
     end
 ```
@@ -42,9 +42,8 @@ flowchart TD
 
 ## 2. SCOPE OF CHANGES
 
-- **Files to Create:**
+- **Runbook File:**
   - [`docs/development/service_deployment_management/PROD_SETUP.md`](file:///home/vikas/Documents/forginity/docs/development/service_deployment_management/PROD_SETUP.md)
-  - [`docs/development/service_deployment_management/TASK_03_IMPLEMENTATION_GUIDE.md`](file:///home/vikas/Documents/forginity/docs/development/service_deployment_management/TASK_03_IMPLEMENTATION_GUIDE.md)
 
 ---
 
@@ -60,19 +59,16 @@ Cloudflare provides free SSL/TLS termination, DDoS protection, and global DNS ro
 | `admin.forginity.com` | `CNAME` | `cname.vercel-dns.com` | Forginity Admin Back-Office (`apps/admin`) |
 | `api.forginity.com` | `CNAME` | Render custom domain or Nginx ingress | Unified API Gateway routing `/api/auth` and `/api/products` |
 
-### Step 2: Production Database Tier — Xata Main Branch
+### Step 2: Production Database Tier — Neon Main Branch
 
 1. **Production Branching & High Availability:**
-   - Database: `forginity` workspace, branch `main`.
-   - Automated point-in-time recovery and snapshot backups enabled.
-   - Separate isolated production schemas:
-     - Auth: `auth_db`
-     - Products: `products_db`
+   - Dedicated Neon production projects (`auth_db` and `products_db` on `main` branch, 1 GB free per project, scalable when revenue starts).
+   - Point-in-time restore history enabled.
 2. **Zero-Downtime Migration Execution:**
    - Migrations are executed in CI/CD before container deployment:
      ```bash
-     DATABASE_URL="<XATA_PROD_AUTH_URL>" pnpm --filter @services/auth db:migrate
-     DATABASE_URL="<XATA_PROD_PRODUCTS_URL>" pnpm --filter @services/products db:migrate
+     DATABASE_URL="<NEON_PROD_AUTH_URL>" pnpm --filter @services/auth db:migrate
+     DATABASE_URL="<NEON_PROD_PRODUCTS_URL>" pnpm --filter @services/products db:migrate
      ```
    - Rules: Backward-compatible schema migrations only. Never drop columns or tables in active use without a two-phase rollout.
 
@@ -84,7 +80,7 @@ Cloudflare provides free SSL/TLS termination, DDoS protection, and global DNS ro
 2. **Production Environment Variables:**
    - `NODE_ENV`: `production`
    - `PORT`: Sequential `3001`, `3002`, etc.
-   - `DATABASE_URL`: Production Xata connection string with connection pooling.
+   - `DATABASE_URL`: Production Neon connection string with connection pooling (`-pooler`).
    - `JWT_SECRET`: High-entropy 256-bit cryptographically secure string stored in secret manager.
    - `REFRESH_TOKEN_SECRET`: High-entropy string.
    - `CORS_ORIGIN`: `https://admin.forginity.com,https://forginity.com`
@@ -116,7 +112,7 @@ Cloudflare provides free SSL/TLS termination, DDoS protection, and global DNS ro
 
 1. **Instant Frontend Rollback:** Vercel allows 1-click instant rollback to any prior healthy deployment without rebuilding.
 2. **Microservice Rollback:** Render / Docker image rollbacks to previous stable SHA in under 60 seconds.
-3. **Database Safeguards:** Xata point-in-time recovery enables reverting database state to any specific timestamp within retention limits.
+3. **Database Safeguards:** Neon point-in-time restore enables reverting database state to any specific timestamp within retention limits.
 4. **Health Monitoring:** Continuous uptime polling on `GET /api/health` alerting administrators via email or webhook if an outage occurs.
 
 ---

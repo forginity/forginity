@@ -1,4 +1,4 @@
-# TASK IMPLEMENTATION GUIDE: TASK-02 - PREPROD ENVIRONMENT SETUP (`PREPROD_SETUP.md`)
+# PREPROD ENVIRONMENT SETUP (`PREPROD_SETUP.md`)
 
 - **Service:** `infrastructure/deployment` & `docs/development/service_deployment_management`
 - **Status:** `PENDING`
@@ -11,7 +11,7 @@
 
 ## 1. SUMMARY & GOAL
 
-Establish the **Pre-Production (Staging / UAT)** sandbox environment. The pre-production tier provides a production-identical staging gateway to test candidate feature releases, beta rider user flows, Google AdMob sandbox ads, and emergency SOS dispatch before rolling out updates to live production users.
+Establish the **Pre-Production (Staging / Release Candidate)** sandbox environment. The pre-production tier provides a production-identical staging gateway to verify candidate feature releases, beta rider user flows, Google AdMob sandbox ads, and emergency SOS dispatch before rolling out updates to live production users—keeping `uat` free for active daily testing.
 
 ```mermaid
 flowchart TD
@@ -25,9 +25,9 @@ flowchart TD
         PreprodAdmin -->|REST API| PreprodProducts[forginity-products-preprod.onrender.com]
     end
 
-    subgraph Isolated_DB_Branch [Xata Zero-Copy Preprod Branch]
-        PreprodAuth -->|Branch: preprod| XataPreprodAuth[(forginity-preprod: auth_db)]
-        PreprodProducts -->|Branch: preprod| XataPreprodProd[(forginity-preprod: products_db)]
+    subgraph Isolated_DB_Branch [Neon Zero-Copy Preprod Branch]
+        PreprodAuth -->|Branch: preprod| NeonPreprodAuth[(Neon preprod: auth)]
+        PreprodProducts -->|Branch: preprod| NeonPreprodProd[(Neon preprod: forginity)]
     end
 ```
 
@@ -35,24 +35,22 @@ flowchart TD
 
 ## 2. SCOPE OF CHANGES
 
-- **Files to Create:**
+- **Runbook File:**
   - [`docs/development/service_deployment_management/PREPROD_SETUP.md`](file:///home/vikas/Documents/forginity/docs/development/service_deployment_management/PREPROD_SETUP.md)
-  - [`docs/development/service_deployment_management/TASK_02_IMPLEMENTATION_GUIDE.md`](file:///home/vikas/Documents/forginity/docs/development/service_deployment_management/TASK_02_IMPLEMENTATION_GUIDE.md)
 
 ---
 
 ## 3. PREPROD PROVISIONING RUNBOOK
 
-### Step 1: Database Branching on Xata (Zero-Copy Staging)
+### Step 1: Database Branching on Neon (Zero-Copy Staging)
 
-Xata provides instantaneous, zero-copy database branching:
-1. In the Xata dashboard, navigate to `forginity` workspace.
-2. Select database `forginity-dev` and click **Create Branch**.
-3. Name the branch: `preprod`
-   - This creates an isolated database state with identical schema structure and clean test records, without duplicating underlying storage costs.
-4. Connection URLs:
-   - Auth Preprod: `postgresql://[user]:[password]@[host]/forginity:preprod:auth_db?sslmode=require`
-   - Products Preprod: `postgresql://[user]:[password]@[host]/forginity:preprod:products_db?sslmode=require`
+Neon provides instantaneous, zero-copy database branching:
+1. In the Neon Console, open your project and go to **Branches > Create branch**.
+2. Name the branch: `preprod`
+   - Creates an isolated database branch with identical schema structure without duplicating underlying storage costs.
+3. Obtain the branch connection URLs:
+   - Auth Preprod: `postgresql://[user]:[password]@[branch-host]/auth?sslmode=require`
+   - Products Preprod: `postgresql://[user]:[password]@[branch-host]/forginity?sslmode=require`
 
 ### Step 2: Render Staging Services Provisioning
 
@@ -60,9 +58,15 @@ Xata provides instantaneous, zero-copy database branching:
    - `forginity-auth-preprod`
    - `forginity-products-preprod`
 2. Link them to the repository's `staging` or `release/*` Git branch.
-3. Configure environment variables in the Render Dashboard:
+3. Build & Start Commands:
+   - Auth Build: `pnpm install --prod=false && pnpm --filter @services/auth typecheck`
+   - Auth Start: `pnpm --filter @services/auth start`
+   - Products Build: `pnpm install --prod=false && pnpm --filter @services/products typecheck`
+   - Products Start: `pnpm --filter @services/products start`
+   - Health Check Path: `/api/health`
+4. Configure environment variables in the Render Dashboard:
    - `NODE_ENV`: `production`
-   - `DATABASE_URL`: Preprod Xata connection strings.
+   - `DATABASE_URL`: Preprod Neon branch connection strings.
    - `CORS_ORIGIN`: `https://preprod-admin.forginity.com,https://*-forginity.vercel.app`
 
 ### Step 3: Vercel Staging Domain Configuration
@@ -101,7 +105,7 @@ Xata provides instantaneous, zero-copy database branching:
 
 Before any release is promoted from Preprod to Production, the following criteria must be met:
 
-1. **Schema Integrity:** All Drizzle migrations execute on preprod branch without requiring destructive column drops.
+1. **Schema Integrity:** All Drizzle migrations execute on the Neon `preprod` branch without requiring destructive column drops.
 2. **E2E Smoke Testing:** Complete rider onboarding flow tested on a physical Android device against the preprod backend.
 3. **Session Revocation:** Verify session timeout and refresh token rotation under real network latency.
 4. **AdMob Sandbox Validation:** Confirm test banner and interstitial ads render in preprod builds without live account policy violations.
