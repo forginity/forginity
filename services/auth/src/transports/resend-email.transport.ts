@@ -8,36 +8,69 @@ import type {
 import { ConsoleOtpTransport } from "./console-otp.transport.js"
 import { generateOtpEmailTemplate } from "../templates/otp-email.template.js"
 
+const RESEND_API_URL = "https://api.resend.com/emails"
+const RESEND_REQUEST_TIMEOUT_MS = 15_000
+
+function resolveFromAddress(raw: string): string {
+  const trimmed = raw.trim()
+  // Resend requires a verified custom domain or the sandbox domain onboarding@resend.dev.
+  // Public webmail domains (@gmail.com, @yahoo.com) cannot be used as the sender.
+  if (!trimmed || /@(gmail|yahoo|hotmail|outlook)\.com/i.test(trimmed)) {
+    return "Forginity <onboarding@resend.dev>"
+  }
+  if (!trimmed.includes("@")) {
+    // User provided bare domain name e.g. "nubeofthought.space"
+    return `Forginity <auth@${trimmed}>`
+  }
+  if (trimmed.startsWith("@")) {
+    return `Forginity <auth${trimmed}>`
+  }
+  if (!trimmed.includes("<")) {
+    return `Forginity <${trimmed}>`
+  }
+  return trimmed
+}
+
 export class ResendEmailTransport implements OtpTransport {
-  public readonly name = "resend-nodemailer"
-  private transporter: Transporter
+  public readonly name: string
+  private transporter: Transporter | null = null
+  private apiKey: string = ""
   private fromAddress: string
 
   constructor(config?: ResendEmailTransportConfig) {
-    const host = config?.host || process.env.SMTP_HOST || "smtp.resend.com"
+    const rawFrom = config?.from || process.env.EMAIL_FROM || ""
+    this.fromAddress = resolveFromAddress(rawFrom)
+
+    const envSmtpHost = process.env.SMTP_HOST?.trim()
+    const explicitCustomSmtp = Boolean(
+      config?.host ||
+        config?.port !== undefined ||
+        (envSmtpHost && envSmtpHost !== "smtp.resend.com")
+    )
+
+    const resolvedApiKey = (
+      config?.apiKey ||
+      process.env.RESEND_API_KEY ||
+      config?.pass ||
+      process.env.SMTP_PASS ||
+      ""
+    ).trim()
+
+    // Prefer Resend's HTTPS API (port 443) over SMTP (port 465/587), since PaaS hosts
+    // such as Render free tier block outbound SMTP traffic and cause ETIMEDOUT.
+    if (!explicitCustomSmtp && resolvedApiKey) {
+      this.name = "resend-http"
+      this.apiKey = resolvedApiKey
+      return
+    }
+
+    this.name = "resend-nodemailer"
+    const host = config?.host || envSmtpHost || "smtp.resend.com"
     const port =
       config?.port ||
       (process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465)
     const secure = config?.secure !== undefined ? config.secure : port === 465
     const user = config?.user || process.env.SMTP_USER || "resend"
-    const pass = config?.pass || process.env.SMTP_PASS || ""
-
-    const rawFrom = (config?.from || process.env.EMAIL_FROM || "").trim()
-
-    // Resend requires a verified custom domain or the sandbox domain onboarding@resend.dev.
-    // Public webmail domains (@gmail.com, @yahoo.com) cannot be used as the sender.
-    if (!rawFrom || /@(gmail|yahoo|hotmail|outlook)\.com/i.test(rawFrom)) {
-      this.fromAddress = "Forginity <onboarding@resend.dev>"
-    } else if (!rawFrom.includes("@")) {
-      // User provided bare domain name e.g. "nubeofthought.space"
-      this.fromAddress = `Forginity <auth@${rawFrom}>`
-    } else if (rawFrom.startsWith("@")) {
-      this.fromAddress = `Forginity <auth${rawFrom}>`
-    } else if (!rawFrom.includes("<")) {
-      this.fromAddress = `Forginity <${rawFrom}>`
-    } else {
-      this.fromAddress = rawFrom
-    }
 
     this.transporter = nodemailer.createTransport({
       host,
@@ -45,7 +78,7 @@ export class ResendEmailTransport implements OtpTransport {
       secure,
       auth: {
         user,
-        pass,
+        pass: resolvedApiKey,
       },
     })
   }
@@ -65,10 +98,97 @@ export class ResendEmailTransport implements OtpTransport {
       ...(options.productName ? { productName: options.productName } : {}),
     })
 
+    if (this.transporter) {
+      return this.sendViaSmtp(options.identifier, subject, html, text)
+    }
+
+    return this.sendViaResendApi(options.identifier, subject, html, text)
+  }
+
+  private async sendViaResendApi(
+    to: string,
+    subject: string,
+    html: string,
+    text: string
+  ): Promise<OtpDeliveryResult> {
+    if (!this.apiKey) {
+      return {
+        success: false,
+        error: "Email service is not configured (missing RESEND_API_KEY).",
+      }
+    }
+
     try {
-      const info = await this.transporter.sendMail({
+      const response = await fetch(RESEND_API_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: this.fromAddress,
+          to: [to],
+          subject,
+          html,
+          text,
+        }),
+        signal: AbortSignal.timeout(RESEND_REQUEST_TIMEOUT_MS),
+      })
+
+      const body = (await response.json().catch(() => null)) as
+        | { id?: string; message?: string; error?: string }
+        | null
+
+      if (!response.ok) {
+        const providerError =
+          body?.message || body?.error || `HTTP ${response.status}`
+        console.error(
+          `[ResendEmailTransport] Resend API rejected email (${response.status}):`,
+          providerError
+        )
+        return {
+          success: false,
+          error: `Email provider rejected request: ${providerError}`,
+        }
+      }
+
+      return {
+        success: true,
+        messageId: body?.id,
+      }
+    } catch (error: any) {
+      console.error(
+        "[ResendEmailTransport] Failed to send email via Resend HTTPS API:",
+        error
+      )
+
+      if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+        return {
+          success: false,
+          error:
+            "Email service connection timed out. Please check your network connection and try again.",
+        }
+      }
+
+      return {
+        success: false,
+        error: error?.message
+          ? `Email delivery error: ${error.message}`
+          : "Failed to dispatch verification email.",
+      }
+    }
+  }
+
+  private async sendViaSmtp(
+    to: string,
+    subject: string,
+    html: string,
+    text: string
+  ): Promise<OtpDeliveryResult> {
+    try {
+      const info = await this.transporter!.sendMail({
         from: this.fromAddress,
-        to: options.identifier,
+        to,
         subject,
         html,
         text,

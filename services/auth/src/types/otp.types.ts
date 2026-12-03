@@ -100,6 +100,7 @@ export interface OtpTransport {
 }
 
 export interface ResendEmailTransportConfig {
+  apiKey?: string
   host?: string
   port?: number
   secure?: boolean
