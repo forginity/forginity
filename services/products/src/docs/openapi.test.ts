@@ -1,27 +1,78 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, afterEach } from "vitest"
 import request from "supertest"
 import app from "../app.js"
-import { openApiDocument } from "./openapi.js"
+import { openApiDocument, buildOpenApiServers } from "./openapi.js"
 
 describe("OpenAPI / Swagger Integration", () => {
+  const originalNodeEnv = process.env.NODE_ENV
+  const originalRenderUrl = process.env.RENDER_EXTERNAL_URL
+  const originalApiUrl = process.env.API_URL
+
+  afterEach(() => {
+    process.env.NODE_ENV = originalNodeEnv
+    if (originalRenderUrl === undefined) {
+      delete process.env.RENDER_EXTERNAL_URL
+    } else {
+      process.env.RENDER_EXTERNAL_URL = originalRenderUrl
+    }
+    if (originalApiUrl === undefined) {
+      delete process.env.API_URL
+    } else {
+      process.env.API_URL = originalApiUrl
+    }
+  })
+
   describe("GET /api/docs", () => {
     it("should serve Swagger UI HTML documentation page or redirect", async () => {
       const res = await request(app).get("/api/docs")
       expect([200, 301]).toContain(res.status)
-      if (res.status === 200) {
+      if (res.status === 301) {
+        expect(res.headers.location).toBe("/api/docs/")
+      } else {
         expect(res.headers["content-type"]).toMatch(/html/)
       }
     })
 
-    it("should serve Swagger UI HTML when trailing slash is supplied", async () => {
+    it("should serve Swagger UI HTML and configure dynamic /api/docs.json URL", async () => {
       const res = await request(app).get("/api/docs/")
       expect(res.status).toBe(200)
       expect(res.headers["content-type"]).toMatch(/html/)
       expect(res.text).toContain("swagger-ui")
+
+      const initRes = await request(app).get("/api/docs/swagger-ui-init.js")
+      expect(initRes.status).toBe(200)
+      expect(initRes.text).toContain('"/api/docs.json"')
     })
   })
 
   describe("GET /api/docs.json", () => {
+    it("should use the incoming Render HTTPS host in OpenAPI servers", async () => {
+      process.env.NODE_ENV = "production"
+      const res = await request(app)
+        .get("/api/docs.json")
+        .set("X-Forwarded-Proto", "https")
+        .set("Host", "forginity-products-uat.onrender.com")
+
+      expect(res.status).toBe(200)
+      expect(res.body.servers[0]).toEqual({
+        url: "https://forginity-products-uat.onrender.com",
+        description: "Current Server",
+      })
+      expect(res.body.servers.some((s: { url: string }) => s.url.includes("localhost"))).toBe(false)
+    })
+
+    it("should fall back to RENDER_EXTERNAL_URL when no request origin is passed", () => {
+      process.env.NODE_ENV = "production"
+      process.env.RENDER_EXTERNAL_URL = "https://forginity-products-uat.onrender.com/"
+
+      const servers = buildOpenApiServers()
+      expect(servers).toEqual([
+        {
+          url: "https://forginity-products-uat.onrender.com",
+          description: "Render Deployment Server",
+        },
+      ])
+    })
     it("should return 200 with valid OpenAPI 3.0 specification", async () => {
       const res = await request(app).get("/api/docs.json")
       expect(res.status).toBe(200)

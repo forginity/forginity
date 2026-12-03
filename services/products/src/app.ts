@@ -1,10 +1,29 @@
-import express, { type Express } from "express"
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express"
 import cors from "cors"
 import swaggerUi from "swagger-ui-express"
 import { apiRouter } from "./routes/api.router.js"
-import { openApiDocument } from "./docs/openapi.js"
+import { buildOpenApiDocument } from "./docs/openapi.js"
+
+function resolveRequestOrigin(req: Request): string | undefined {
+  const forwardedHost = req.get("x-forwarded-host")?.split(",")[0]?.trim()
+  const host = forwardedHost || req.get("host")?.trim()
+  if (!host) {
+    return undefined
+  }
+
+  const forwardedProto = req.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase()
+  const protocol =
+    forwardedProto === "https" || forwardedProto === "http" ? forwardedProto : req.protocol
+  return `${protocol}://${host}`
+}
 
 const app: Express = express()
+app.set("trust proxy", 1)
 const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3002
 
 // Standard middleware
@@ -18,10 +37,25 @@ app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 
 // OpenAPI / Swagger Documentation
-app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument))
-app.get("/api/docs.json", (_req, res) => {
+app.get("/api/docs", (req: Request, res: Response, next: NextFunction) => {
+  if (!req.originalUrl.split("?")[0]?.endsWith("/")) {
+    const queryIndex = req.originalUrl.indexOf("?")
+    const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : ""
+    res.redirect(301, `/api/docs/${query}`)
+    return
+  }
+  next()
+})
+app.use(
+  "/api/docs",
+  swaggerUi.serve,
+  swaggerUi.setup(null, {
+    swaggerUrl: "/api/docs.json",
+  })
+)
+app.get("/api/docs.json", (req: Request, res: Response) => {
   res.setHeader("Content-Type", "application/json")
-  res.json(openApiDocument)
+  res.json(buildOpenApiDocument(resolveRequestOrigin(req)))
 })
 
 // Prefix all application routes with /api

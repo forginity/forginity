@@ -696,6 +696,49 @@ registry.registerPath({
   },
 })
 
+export type OpenApiServerEntry = {
+  url: string
+  description: string
+}
+
+function normalizeServerUrl(url: string | undefined): string | undefined {
+  const trimmed = url?.trim()
+  if (!trimmed) return undefined
+  return trimmed.endsWith("/") && trimmed !== "/" ? trimmed.slice(0, -1) : trimmed
+}
+
+/**
+ * Builds the ordered OpenAPI `servers` list for the active runtime environment.
+ * Prioritizes the incoming request origin so Swagger UI on deployed hosts (e.g. Render UAT)
+ * issues requests against the current origin instead of falling back to localhost.
+ */
+export function buildOpenApiServers(requestOrigin?: string): OpenApiServerEntry[] {
+  const servers: OpenApiServerEntry[] = []
+  const seen = new Set<string>()
+
+  const addServer = (url: string | undefined, description: string) => {
+    const normalized = normalizeServerUrl(url)
+    if (!normalized || seen.has(normalized)) return
+    seen.add(normalized)
+    servers.push({ url: normalized, description })
+  }
+
+  addServer(requestOrigin, "Current Server")
+  addServer(process.env.RENDER_EXTERNAL_URL, "Render Deployment Server")
+  addServer(process.env.API_URL, "Configured API Server")
+
+  if (servers.length === 0) {
+    addServer("/", "Current Server")
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    const port = process.env.PORT || "3002"
+    addServer(`http://localhost:${port}`, "Local Development Server")
+  }
+
+  return servers
+}
+
 const generator = new OpenApiGeneratorV3(registry.definitions)
 
 export const openApiDocument = generator.generateDocument({
@@ -705,4 +748,15 @@ export const openApiDocument = generator.generateDocument({
     version: "1.0.0",
     description: "Authoritative Product Registry, Maintenance, and Version Management API",
   },
+  servers: buildOpenApiServers(),
 })
+
+/**
+ * Returns the OpenAPI document with request-aware server URLs.
+ */
+export function buildOpenApiDocument(requestOrigin?: string) {
+  return {
+    ...openApiDocument,
+    servers: buildOpenApiServers(requestOrigin),
+  }
+}
