@@ -15,6 +15,7 @@ import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
+import { authApiService } from "@/services/auth-api.service";
 import { sessionManagerService } from "@/services/session-manager.service";
 import { useOnboardingStore } from "@/store/useOnboardingStore";
 
@@ -39,6 +40,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     let isMounted = true;
+    authApiService.warmUpServer();
     async function prepare() {
       try {
         await sessionManagerService.hydrateSession();

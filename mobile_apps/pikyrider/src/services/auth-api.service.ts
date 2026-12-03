@@ -95,15 +95,29 @@ class AuthApiService {
   }
 
   /**
+   * Fires a non-blocking health ping to wake up cold-started cloud instances (e.g. Render UAT).
+   */
+  warmUpServer(): void {
+    const baseUrl = this.getBaseUrl();
+    if (!baseUrl.startsWith("https://")) return;
+    fetch(`${baseUrl}/api/health`).catch(() => {
+      // Best-effort background warmup only
+    });
+  }
+
+  /**
    * Safe fetch with request timeout to prevent UI from freezing indefinitely on network disconnects.
    */
   private async fetchWithTimeout(
     url: string,
     options: RequestInit,
-    timeoutMs = 12000
+    timeoutMs?: number
   ): Promise<Response> {
+    const baseUrl = this.getBaseUrl();
+    const isRemoteHttps = baseUrl.startsWith("https://");
+    const effectiveTimeoutMs = timeoutMs ?? (isRemoteHttps ? 65000 : 12000);
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
     try {
       const response = await fetch(url, {
@@ -113,10 +127,13 @@ class AuthApiService {
       return response;
     } catch (err: any) {
       if (err.name === "AbortError") {
+        const hint = isRemoteHttps
+          ? "The server may still be waking up or your internet connection is slow. Please try again."
+          : `Please ensure your phone is on the same Wi-Fi as your computer (${baseUrl}).`;
         throw new AuthApiError(
           `Request to authentication server timed out (${Math.round(
-            timeoutMs / 1000
-          )}s). Please ensure your phone is on the same Wi-Fi as your computer (${this.getBaseUrl()}).`,
+            effectiveTimeoutMs / 1000
+          )}s). ${hint}`,
           408,
           "REQUEST_TIMEOUT"
         );

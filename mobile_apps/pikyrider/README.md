@@ -80,3 +80,14 @@ pnpm --filter pikyrider typecheck
 # Linting
 pnpm --filter pikyrider lint
 ```
+
+
+
+
+## 5. Release
+
+### 1. UAT RELEASE
+```bash
+pnpm --filter pikyrider typecheck && pnpm --filter pikyrider lint
+pnpm --filter pikyrider build:android:uat
+```

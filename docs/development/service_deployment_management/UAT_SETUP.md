@@ -1,4 +1,4 @@
-# TASK IMPLEMENTATION GUIDE: TASK-01 - UAT ENVIRONMENT SETUP (`UAT_SETUP.md`)
+# UAT ENVIRONMENT SETUP (`UAT_SETUP.md`)
 
 - **Service:** `infrastructure/deployment` & `docs/development/service_deployment_management`
 - **Status:** `IN_PROGRESS`
@@ -15,11 +15,21 @@
 
 Establish a 24/7 working, zero-cost (**$0.00/month**) **UAT (User Acceptance Testing)** cloud environment connecting all tiers of the Forginity monorepo platform. Enables remote testing, admin portal verification, and live mobile rider testing on physical devices without running local server hardware or incurring cloud hosting fees before monetization.
 
+### UAT Service & Endpoint Registry
+
+| Service / Resource | Monorepo Package | Provider | Public URL / Endpoint | Health / Docs | Status |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| **`forginity-db`** | `services/auth` & `services/products` | **Neon.tech** (Free Serverless Postgres) | Neon Project `forginity-db` (`auth` & `forginity` DBs) — *Connection via `DATABASE_URL` secret* | `sslmode=require` | `ACTIVE` |
+| **`forginity-auth-uat`** | `@services/auth` (`services/auth`) | **Render** (Free Web Service) | `https://forginity-auth-uat.onrender.com` | [`/api/health`](https://forginity-auth-uat.onrender.com/api/health) · [`/api/docs`](https://forginity-auth-uat.onrender.com/api/docs) | `ACTIVE` |
+| **`forginity-products-uat`** | `@services/products` (`services/products`) | **Render** (Free Web Service) | `https://forginity-products-uat.onrender.com` | [`/api/health`](https://forginity-products-uat.onrender.com/api/health) · [`/api/docs`](https://forginity-products-uat.onrender.com/api/docs) | `ACTIVE` |
+| **`forginity-admin-uat`** | `@web/admin` (`apps/admin`) | **Vercel** (Free Hobby) | `https://forginity.vercel.app` | [`/`](https://forginity.vercel.app) · [`/login`](https://forginity.vercel.app/login) | `ACTIVE` |
+| **`pikyrider-uat`** | `pikyrider` (`mobile_apps/pikyrider`) | **GitHub Releases / Expo Go** | Android `.apk` Release / Expo Go Tunnel | N/A | `PENDING` |
+
 ```mermaid
 flowchart TD
     subgraph Clients [UAT Testing Clients]
         RiderPhone[Android Device / Expo Go] -->|HTTPS Requests| RenderAuth[forginity-auth-uat.onrender.com]
-        AdminBrowser[Admin Staff / Testers] -->|HTTPS| VercelAdmin[forginity-admin-uat.vercel.app]
+        AdminBrowser[Admin Staff / Testers] -->|HTTPS| VercelAdmin[forginity.vercel.app]
     end
 
     subgraph Free_Cloud_Services [Render Free Tier - $0/mo]
@@ -76,7 +86,7 @@ flowchart TD
 
 ---
 
-### Step 2: Backend Microservices Tier — Render.com ($0 Free Web Services) — ⏭️ NEXT STEP
+### Step 2: Backend Microservices Tier — Render.com ($0 Free Web Services) — ✅ COMPLETED
 
 Render hosts Node.js Express microservices directly from your GitHub repository on their free tier (750 free compute hours/month).
 
@@ -88,7 +98,7 @@ Render hosts Node.js Express microservices directly from your GitHub repository 
    - **Name:** `forginity-auth-uat`
    - **Runtime:** `Node`
    - **Branch:** `main`
-   - **Build Command:** `pnpm install --prod=false && pnpm --filter @services/auth typecheck`
+   - **Build Command:** `pnpm install --frozen-lockfile --prod=false --filter @services/auth... && pnpm --filter @services/auth build`
    - **Start Command:** `pnpm --filter @services/auth start`
    - **Health Check Path:** `/api/health`
    - **Environment Variables (Render Dashboard):**
@@ -97,20 +107,20 @@ Render hosts Node.js Express microservices directly from your GitHub repository 
      - `DATABASE_URL`: `<NEON_AUTH_CONNECTION_STRING>`
      - `JWT_SECRET`: `[64-char random secret]`
      - `REFRESH_TOKEN_SECRET`: `[64-char random secret]`
-     - `CORS_ORIGIN`: `https://forginity-admin-uat.vercel.app,http://localhost:3000` *(update once Vercel URL is known)*
+     - `CORS_ORIGIN`: `https://forginity.vercel.app,http://localhost:3000`
      - `RESEND_API_KEY`: *(optional — if omitted, OTP codes print directly in Render Logs via `ConsoleOtpTransport`)*
 3. **Deploy Service 2 (`@services/products`):**
    - **Name:** `forginity-products-uat`
    - **Runtime:** `Node`
    - **Branch:** `main`
-   - **Build Command:** `pnpm install --prod=false && pnpm --filter @services/products typecheck`
+   - **Build Command:** `pnpm install --frozen-lockfile --prod=false --filter @services/products... && pnpm --filter @services/products build`
    - **Start Command:** `pnpm --filter @services/products start`
    - **Health Check Path:** `/api/health`
    - **Environment Variables (Render Dashboard):**
      - `PORT`: `3002`
      - `NODE_ENV`: `production`
      - `DATABASE_URL`: `<NEON_PRODUCTS_CONNECTION_STRING>`
-     - `CORS_ORIGIN`: `https://forginity-admin-uat.vercel.app,http://localhost:3000`
+     - `CORS_ORIGIN`: `https://forginity.vercel.app,http://localhost:3000`
 4. **Public URL Verification:**
    - Auth Health: `https://forginity-auth-uat.onrender.com/api/health` -> `{"status":"ok"}`
    - Auth Swagger: `https://forginity-auth-uat.onrender.com/api/docs`
@@ -123,21 +133,22 @@ Render hosts Node.js Express microservices directly from your GitHub repository 
 
 ---
 
-### Step 3: Frontend Web Tier — Vercel Free Hobby Plan ($0)
+### Step 3: Frontend Web Tier — Vercel Free Hobby Plan ($0) — ✅ COMPLETED
 
 1. **Connect Repository:** Import the `forginity` monorepo into [vercel.com](https://vercel.com).
 2. **Configure `@web/admin` Project:**
-   - **Project Name:** `forginity-admin-uat`
+   - **Project Name:** `forginity` (`https://forginity.vercel.app`)
    - **Framework Preset:** `Next.js`
    - **Root Directory:** `apps/admin`
-   - **Build Command:** Default (Turborepo auto-detected)
-   - **Environment Variables (Vercel Project Settings):**
+   - **Install Command (Override):** `cd ../.. && pnpm install --frozen-lockfile --filter @web/admin...`
+   - **Build Command:** `next build`
+   - **Environment Variables (Vercel Project Settings — Visibility: Config):**
      - `NEXT_PUBLIC_AUTH_API_URL`: `https://forginity-auth-uat.onrender.com`
      - `NEXT_PUBLIC_API_URL`: `https://forginity-products-uat.onrender.com`
 3. **Update Backend CORS:**
-   - Copy the deployed Vercel URL (e.g. `https://forginity-admin-uat.vercel.app`) into `CORS_ORIGIN` on both Render services so cross-origin cookies (`SameSite=None; Secure`) and API calls succeed.
+   - Add `https://forginity.vercel.app,http://localhost:3000` to `CORS_ORIGIN` on both Render services so cross-origin cookies (`SameSite=None; Secure`) and API calls succeed.
 4. **Verify Deployment:**
-   - Open `https://forginity-admin-uat.vercel.app/login`
+   - Open `https://forginity.vercel.app/login`
    - Enter an email to initiate OTP, read the OTP from Render Logs (or email if Resend is set), and verify login redirects to `/`.
 
 ---
@@ -175,7 +186,7 @@ Render hosts Node.js Express microservices directly from your GitHub repository 
    - Open `https://forginity-auth-uat.onrender.com/api/docs`
    - Open `https://forginity-products-uat.onrender.com/api/docs`
 3. **End-to-End Auth & Products Smoke Test:**
-   - Log into `https://forginity-admin-uat.vercel.app/login` via Email + OTP.
+   - Log into `https://forginity.vercel.app/login` via Email + OTP.
    - Verify products load from Neon UAT and users appear in the Users directory.
 
 ---
